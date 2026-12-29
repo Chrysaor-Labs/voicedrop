@@ -166,13 +166,6 @@ class ActionItemCard extends StatelessWidget {
                                     background: palette.tagFill,
                                     foreground: palette.tagText,
                                   ),
-                                if (item.parsedByAi)
-                                  _MetaPill(
-                                    icon: CupertinoIcons.sparkles,
-                                    label: 'AI',
-                                    background: palette.accentSoft,
-                                    foreground: palette.accent,
-                                  ),
                               ],
                             ),
                           ],
@@ -192,8 +185,7 @@ class ActionItemCard extends StatelessWidget {
   bool get _hasMetadata =>
       (item.priority == TaskPriority.high && !item.isDone) ||
       item.dueLabel != null ||
-      item.tag != null ||
-      item.parsedByAi;
+      item.tag != null;
 
   Color _borderColorForPriority(VoiceDropPalette palette) {
     return switch (item.priority) {

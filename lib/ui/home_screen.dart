@@ -10,10 +10,39 @@ import 'widgets/quick_dump_sheet.dart';
 import 'widgets/settings_sheet.dart';
 import 'widgets/voice_dock.dart';
 
-class HomeScreen extends StatelessWidget {
+class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key, required this.controller});
 
   final VoiceDropController controller;
+
+  @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
+  VoiceDropController get controller => widget.controller;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Only stop/clean up on paused/detached so OS permission dialogs (inactive)
+    // do not interrupt first-time microphone authorization.
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached) {
+      controller.handleAppBackgrounded();
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -29,6 +58,7 @@ class HomeScreen extends StatelessWidget {
                     controller.showCompleted));
 
         return Scaffold(
+          backgroundColor: palette.background,
           body: Stack(
             children: [
               CustomScrollView(
@@ -64,7 +94,7 @@ class HomeScreen extends StatelessWidget {
                           if (context.mounted && added > 0) {
                             _showFeedback(
                               context,
-                              'Added $added actions from sample voice dump',
+                              'Added $added items from sample note',
                             );
                           }
                         },
@@ -119,7 +149,7 @@ class HomeScreen extends StatelessWidget {
                           );
                         },
                       ),
-                    const SliverToBoxAdapter(child: SizedBox(height: 150)),
+                    const SliverToBoxAdapter(child: SizedBox(height: 160)),
                   ],
                 ],
               ),
@@ -132,24 +162,18 @@ class HomeScreen extends StatelessWidget {
                   liveTranscript: controller.liveTranscript,
                   soundLevel: controller.soundLevel,
                   elapsedSeconds: controller.elapsedSeconds,
-                  aiModeActive: controller.settings.aiEnabled &&
-                      controller.settings.hasApiKey,
-                  onHoldStart: controller.startVoiceDump,
-                  onHoldEnd: controller.stopAndProcessVoiceDump,
-                  onTapMic: () {
-                    if (controller.phase == CapturePhase.listening) {
-                      controller.stopAndProcessVoiceDump();
-                    } else {
-                      controller.startVoiceDump();
-                    }
-                  },
-                  onCancelListening: controller.cancelVoiceDump,
+                  isAccessibleSession: controller.isAccessibleCapture,
+                  errorMessage: controller.captureErrorMessage,
+                  onHoldStart: controller.startHoldCapture,
+                  onHoldEnd: controller.finishCapture,
+                  onCancel: controller.cancelCapture,
+                  onAccessibilityToggle: controller.toggleAccessibleCapture,
+                  onDismissError: controller.dismissCaptureError,
                   onOpenQuickType: () => _openQuickDump(context),
                 ),
               ),
             ],
           ),
-          backgroundColor: palette.background,
         );
       },
     );
@@ -163,7 +187,7 @@ class HomeScreen extends StatelessWidget {
     messenger.showSnackBar(
       SnackBar(
         behavior: SnackBarBehavior.floating,
-        margin: const EdgeInsets.fromLTRB(16, 0, 16, 98),
+        margin: const EdgeInsets.fromLTRB(16, 0, 16, 102),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
         content: Text('Removed "${item.title}"'),
         action: SnackBarAction(
@@ -180,7 +204,7 @@ class HomeScreen extends StatelessWidget {
     messenger.showSnackBar(
       SnackBar(
         behavior: SnackBarBehavior.floating,
-        margin: const EdgeInsets.fromLTRB(16, 0, 16, 98),
+        margin: const EdgeInsets.fromLTRB(16, 0, 16, 102),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
         content: Text(message),
         duration: const Duration(seconds: 2),
@@ -199,7 +223,7 @@ class HomeScreen extends StatelessWidget {
           if (context.mounted && count > 0) {
             _showFeedback(
               context,
-              'Captured $count action${count == 1 ? '' : 's'}',
+              'Captured $count item${count == 1 ? '' : 's'}',
             );
           }
           return count;
@@ -245,11 +269,9 @@ class _TopHeader extends StatelessWidget {
     final palette = VoiceDropTheme.of(context);
     final topPad = MediaQuery.viewPaddingOf(context).top;
     final textTheme = Theme.of(context).textTheme;
-    final aiReady =
-        controller.settings.aiEnabled && controller.settings.hasApiKey;
 
     return Padding(
-      padding: EdgeInsets.fromLTRB(20, topPad + 14, 14, 12),
+      padding: EdgeInsets.fromLTRB(20, topPad + 16, 14, 14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -263,7 +285,7 @@ class _TopHeader extends StatelessWidget {
                       _formattedDate(DateTime.now()),
                       style: textTheme.labelMedium?.copyWith(
                         color: palette.secondaryLabel,
-                        letterSpacing: 0.4,
+                        letterSpacing: 0.5,
                       ),
                     ),
                     const SizedBox(height: 2),
@@ -271,58 +293,31 @@ class _TopHeader extends StatelessWidget {
                   ],
                 ),
               ),
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                decoration: BoxDecoration(
-                  color: palette.surface,
-                  borderRadius: BorderRadius.circular(99),
-                  border: Border.all(color: palette.hairline),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      width: 7,
-                      height: 7,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: aiReady ? palette.accent : palette.success,
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    Text(
-                      aiReady ? 'Hybrid AI' : 'Offline',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: palette.secondaryLabel,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 4),
               Semantics(
                 button: true,
                 label: 'Open settings',
                 child: InkResponse(
                   onTap: onOpenSettings,
                   radius: 24,
-                  child: SizedBox(
-                    width: 48,
-                    height: 48,
+                  child: Container(
+                    width: 44,
+                    height: 44,
+                    decoration: BoxDecoration(
+                      color: palette.surface,
+                      shape: BoxShape.circle,
+                      border: Border.all(color: palette.hairline, width: 0.8),
+                    ),
                     child: Icon(
                       CupertinoIcons.slider_horizontal_3,
                       color: palette.label,
-                      size: 22,
+                      size: 20,
                     ),
                   ),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 16),
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             child: Row(
@@ -388,13 +383,16 @@ class _FilterPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = VoiceDropTheme.of(context);
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
     return Semantics(
       button: true,
       selected: selected,
       child: GestureDetector(
         onTap: onTap,
         child: AnimatedContainer(
-          duration: const Duration(milliseconds: 160),
+          duration: reduceMotion
+              ? Duration.zero
+              : const Duration(milliseconds: 160),
           constraints: const BoxConstraints(minHeight: 38),
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
           decoration: BoxDecoration(
@@ -499,14 +497,13 @@ class _NoticeBanner extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.fromLTRB(14, 10, 6, 10),
         decoration: BoxDecoration(
-          color: palette.accentSoft,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: palette.accent.withValues(alpha: 0.3)),
+          color: palette.surface,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: palette.hairline),
         ),
         child: Row(
           children: [
-            Icon(CupertinoIcons.info_circle_fill,
-                size: 18, color: palette.accent),
+            Icon(CupertinoIcons.info_circle, size: 18, color: palette.accent),
             const SizedBox(width: 10),
             Expanded(
               child: Text(
@@ -546,67 +543,68 @@ class _EmptyState extends StatelessWidget {
     final isInbox = filter == TaskFilter.all;
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(28, 24, 28, 140),
+      padding: const EdgeInsets.fromLTRB(32, 24, 32, 150),
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
           Container(
-            width: 68,
-            height: 68,
+            width: 72,
+            height: 72,
             decoration: BoxDecoration(
               color: palette.surface,
               shape: BoxShape.circle,
               border: Border.all(color: palette.hairline),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.06),
+                  blurRadius: 18,
+                  offset: const Offset(0, 6),
+                ),
+              ],
             ),
             child: Icon(
-              CupertinoIcons.waveform_path,
-              size: 30,
+              CupertinoIcons.mic_fill,
+              size: 28,
               color: palette.accent,
             ),
           ),
-          const SizedBox(height: 18),
+          const SizedBox(height: 20),
           Text(
-            isInbox ? 'Mind clear. Ready to catch.' : 'Nothing in ${filter.label}',
+            isInbox
+                ? 'Hold below to capture a thought'
+                : 'Nothing in ${filter.label}',
             textAlign: TextAlign.center,
             style: Theme.of(context).textTheme.titleMedium,
           ),
           const SizedBox(height: 8),
           Text(
             isInbox
-                ? 'Hold the button below for a 10-second ramble. VoiceDrop splits tasks, dates, and urgency offline.'
-                : 'Switch back to Inbox or drop a new voice note below.',
+                ? 'Speak naturally for as long as you need. Release when done and VoiceDrop organizes it offline.'
+                : 'Switch back to Inbox or hold to record a new note below.',
             textAlign: TextAlign.center,
             style: Theme.of(context).textTheme.bodyMedium,
           ),
           if (isInbox) ...[
-            const SizedBox(height: 22),
+            const SizedBox(height: 20),
             Wrap(
               spacing: 10,
-              runSpacing: 10,
+              runSpacing: 8,
               alignment: WrapAlignment.center,
               children: [
-                FilledButton.tonalIcon(
-                  onPressed: onTrySample,
-                  style: FilledButton.styleFrom(
-                    minimumSize: const Size(48, 46),
-                    backgroundColor: palette.surface,
-                    foregroundColor: palette.label,
-                    side: BorderSide(color: palette.hairline),
-                  ),
-                  icon: Icon(
-                    CupertinoIcons.sparkles,
-                    size: 16,
-                    color: palette.accent,
-                  ),
-                  label: const Text('Try Sample Dump'),
-                ),
-                FilledButton.tonalIcon(
+                TextButton.icon(
                   onPressed: onQuickType,
-                  style: FilledButton.styleFrom(
-                    minimumSize: const Size(48, 46),
-                    backgroundColor: palette.surface,
+                  style: TextButton.styleFrom(
+                    minimumSize: const Size(48, 44),
                     foregroundColor: palette.label,
+                    backgroundColor: palette.surface,
                     side: BorderSide(color: palette.hairline),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 10,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
                   ),
                   icon: Icon(
                     CupertinoIcons.keyboard,
@@ -614,6 +612,26 @@ class _EmptyState extends StatelessWidget {
                     color: palette.secondaryLabel,
                   ),
                   label: const Text('Quick Type'),
+                ),
+                TextButton.icon(
+                  onPressed: onTrySample,
+                  style: TextButton.styleFrom(
+                    minimumSize: const Size(48, 44),
+                    foregroundColor: palette.secondaryLabel,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 10,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                  ),
+                  icon: Icon(
+                    CupertinoIcons.waveform,
+                    size: 16,
+                    color: palette.secondaryLabel,
+                  ),
+                  label: const Text('Try Sample'),
                 ),
               ],
             ),

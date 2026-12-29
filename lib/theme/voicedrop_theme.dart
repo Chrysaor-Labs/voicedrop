@@ -8,6 +8,7 @@ class VoiceDropPalette extends ThemeExtension<VoiceDropPalette> {
     required this.surface,
     required this.elevatedSurface,
     required this.frostedDock,
+    required this.glassHighlight,
     required this.hairline,
     required this.label,
     required this.secondaryLabel,
@@ -24,6 +25,7 @@ class VoiceDropPalette extends ThemeExtension<VoiceDropPalette> {
   final Color surface;
   final Color elevatedSurface;
   final Color frostedDock;
+  final Color glassHighlight;
   final Color hairline;
   final Color label;
   final Color secondaryLabel;
@@ -36,36 +38,38 @@ class VoiceDropPalette extends ThemeExtension<VoiceDropPalette> {
   final Color tagText;
 
   static const light = VoiceDropPalette(
-    background: Color(0xFFF6F5F1),
+    background: Color(0xFFF6F5F2),
     surface: Color(0xFFFFFFFF),
-    elevatedSurface: Color(0xFFF0EFEA),
-    frostedDock: Color(0xE8F6F5F1),
+    elevatedSurface: Color(0xFFEFEEEA),
+    frostedDock: Color(0xD8FFFFFF),
+    glassHighlight: Color(0xB8FFFFFF),
     hairline: Color(0x16000000),
     label: Color(0xFF141416),
     secondaryLabel: Color(0xFF63636D),
     tertiaryLabel: Color(0xFF9797A2),
     accent: Color(0xFFE84D30),
-    accentSoft: Color(0x1CE84D30),
+    accentSoft: Color(0x1AE84D30),
     success: Color(0xFF1A9E65),
     warning: Color(0xFFD97706),
-    tagFill: Color(0x143B5BDB),
+    tagFill: Color(0x123B5BDB),
     tagText: Color(0xFF364FC7),
   );
 
   static const dark = VoiceDropPalette(
     background: Color(0xFF0A0A0D),
     surface: Color(0xFF15151A),
-    elevatedSurface: Color(0xFF1E1E25),
-    frostedDock: Color(0xDF121217),
-    hairline: Color(0x1AFFFFFF),
+    elevatedSurface: Color(0xFF1E1E26),
+    frostedDock: Color(0xCC18181F),
+    glassHighlight: Color(0x22FFFFFF),
+    hairline: Color(0x1CFFFFFF),
     label: Color(0xFFF5F5F7),
     secondaryLabel: Color(0xFF9C9CA8),
-    tertiaryLabel: Color(0xFF646470),
+    tertiaryLabel: Color(0xFF6A6A76),
     accent: Color(0xFFFF5E42),
     accentSoft: Color(0x24FF5E42),
     success: Color(0xFF2EC486),
     warning: Color(0xFFF59E0B),
-    tagFill: Color(0x226366F1),
+    tagFill: Color(0x1E6366F1),
     tagText: Color(0xFFA5B4FC),
   );
 
@@ -75,6 +79,7 @@ class VoiceDropPalette extends ThemeExtension<VoiceDropPalette> {
     Color? surface,
     Color? elevatedSurface,
     Color? frostedDock,
+    Color? glassHighlight,
     Color? hairline,
     Color? label,
     Color? secondaryLabel,
@@ -91,6 +96,7 @@ class VoiceDropPalette extends ThemeExtension<VoiceDropPalette> {
       surface: surface ?? this.surface,
       elevatedSurface: elevatedSurface ?? this.elevatedSurface,
       frostedDock: frostedDock ?? this.frostedDock,
+      glassHighlight: glassHighlight ?? this.glassHighlight,
       hairline: hairline ?? this.hairline,
       label: label ?? this.label,
       secondaryLabel: secondaryLabel ?? this.secondaryLabel,
@@ -112,6 +118,7 @@ class VoiceDropPalette extends ThemeExtension<VoiceDropPalette> {
       surface: Color.lerp(surface, other.surface, t)!,
       elevatedSurface: Color.lerp(elevatedSurface, other.elevatedSurface, t)!,
       frostedDock: Color.lerp(frostedDock, other.frostedDock, t)!,
+      glassHighlight: Color.lerp(glassHighlight, other.glassHighlight, t)!,
       hairline: Color.lerp(hairline, other.hairline, t)!,
       label: Color.lerp(label, other.label, t)!,
       secondaryLabel: Color.lerp(secondaryLabel, other.secondaryLabel, t)!,
@@ -167,7 +174,7 @@ class VoiceDropTheme {
           fontWeight: FontWeight.w500,
           letterSpacing: -0.2,
           color: palette.label,
-          height: 1.32,
+          height: 1.34,
         ),
         bodyMedium: TextStyle(
           fontSize: 14,

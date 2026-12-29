@@ -1,4 +1,5 @@
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:voicedrop/main.dart';
 import 'package:voicedrop/models/action_item.dart';
@@ -42,37 +43,63 @@ class _InMemoryTaskRepository implements TaskRepository {
 class _FakeVoiceCaptureService implements VoiceCaptureService {
   bool _listening = false;
   void Function(String words, bool isFinal)? _onResult;
+  void Function(double normalizedLevel)? _onSoundLevel;
+  void Function(VoiceCaptureError error)? _onError;
+  void Function(String status)? _onStatus;
+  int startCount = 0;
+  int stopCount = 0;
+  int cancelCount = 0;
 
   @override
   bool get isListening => _listening;
 
   @override
-  Future<void> cancelListening() async {
-    _listening = false;
+  Future<VoiceInitResult> initialize({
+    required void Function(VoiceCaptureError error) onError,
+    required void Function(String status) onStatus,
+  }) async {
+    _onError = onError;
+    _onStatus = onStatus;
+    return const VoiceInitResult.ready();
   }
 
   @override
-  Future<bool> initialize({
-    required void Function(String message) onError,
-    required void Function(String status) onStatus,
-  }) async =>
-      true;
-
-  @override
-  Future<void> startListening({
+  Future<bool> startListening({
     required void Function(String words, bool isFinal) onResult,
     required void Function(double normalizedLevel) onSoundLevel,
   }) async {
+    startCount += 1;
     _listening = true;
     _onResult = onResult;
+    _onSoundLevel = onSoundLevel;
+    return true;
   }
 
   void emitWords(String words, {bool isFinal = false}) {
     _onResult?.call(words, isFinal);
   }
 
+  void emitSoundLevel(double level) {
+    _onSoundLevel?.call(level);
+  }
+
+  void emitError(VoiceCaptureError error) {
+    _onError?.call(error);
+  }
+
+  void emitStatus(String status) {
+    _onStatus?.call(status);
+  }
+
   @override
   Future<void> stopListening() async {
+    stopCount += 1;
+    _listening = false;
+  }
+
+  @override
+  Future<void> cancelListening() async {
+    cancelCount += 1;
     _listening = false;
   }
 }
@@ -120,7 +147,9 @@ class _FakeWidgetSyncService implements WidgetSyncService {
   void dispose() {}
 
   @override
-  Future<void> initialize({required void Function(Uri uri) onWidgetLaunch}) async {}
+  Future<void> initialize({
+    required void Function(Uri uri) onWidgetLaunch,
+  }) async {}
 
   @override
   Future<void> syncTasks(List<ActionItem> tasks) async {
@@ -144,9 +173,10 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('VoiceDrop'), findsOneWidget);
-    expect(find.text('Try Sample Dump'), findsOneWidget);
+    expect(find.text('Hold to speak'), findsOneWidget);
+    expect(find.text('Try Sample'), findsOneWidget);
 
-    await tester.tap(find.text('Try Sample Dump'));
+    await tester.tap(find.text('Try Sample'));
     await tester.pumpAndSettle();
 
     expect(find.text('Call Maya'), findsOneWidget);
@@ -170,7 +200,80 @@ void main() {
     expect(find.text('Done (1)'), findsOneWidget);
   });
 
-  testWidgets('Voice capture live transcript converts into tasks on stop',
+  testWidgets('Genuine hold-to-speak captures live words on press and saves on release',
+      (WidgetTester tester) async {
+    final repo = _InMemoryTaskRepository();
+    final voice = _FakeVoiceCaptureService();
+    final controller = VoiceDropController(
+      repository: repo,
+      voiceService: voice,
+      finalizeGraceTimeout: const Duration(milliseconds: 30),
+    );
+    await controller.init();
+
+    await tester.pumpWidget(VoiceDropApp(controller: controller));
+    await tester.pumpAndSettle();
+
+    final buttonCenter = tester.getCenter(find.text('Hold to speak'));
+    final gesture = await tester.startGesture(buttonCenter);
+    await tester.pump(const Duration(milliseconds: 50));
+
+    expect(controller.phase, CapturePhase.listening);
+    expect(find.text('Release to save · 0:00'), findsOneWidget);
+
+    voice.emitSoundLevel(0.85);
+    voice.emitWords('Email Alex tomorrow and buy espresso beans');
+    await tester.pump();
+    expect(
+      find.text('Email Alex tomorrow and buy espresso beans'),
+      findsOneWidget,
+    );
+
+    await gesture.up();
+    await tester.pump(const Duration(milliseconds: 60));
+    await tester.pumpAndSettle();
+
+    expect(controller.phase, CapturePhase.idle);
+    expect(find.text('Email Alex'), findsOneWidget);
+    expect(find.text('Buy espresso beans'), findsOneWidget);
+  });
+
+  testWidgets('Hold capture continues cleanly beyond 10 seconds with no cutoff',
+      (WidgetTester tester) async {
+    final repo = _InMemoryTaskRepository();
+    final voice = _FakeVoiceCaptureService();
+    final controller = VoiceDropController(
+      repository: repo,
+      voiceService: voice,
+      finalizeGraceTimeout: const Duration(milliseconds: 30),
+    );
+    await controller.init();
+
+    await tester.pumpWidget(VoiceDropApp(controller: controller));
+    await tester.pumpAndSettle();
+
+    final gesture =
+        await tester.startGesture(tester.getCenter(find.text('Hold to speak')));
+    await tester.pump();
+
+    for (var s = 0; s < 12; s++) {
+      await tester.pump(const Duration(seconds: 1));
+    }
+
+    expect(controller.phase, CapturePhase.listening);
+    expect(controller.elapsedSeconds, 12);
+    expect(find.text('Listening · 0:12'), findsOneWidget);
+
+    voice.emitWords('Prepare Q1 roadmap tomorrow');
+    await gesture.up();
+    await tester.pump(const Duration(milliseconds: 60));
+    await tester.pumpAndSettle();
+
+    expect(controller.phase, CapturePhase.idle);
+    expect(find.text('Prepare Q1 roadmap'), findsOneWidget);
+  });
+
+  testWidgets('Slide up to cancel discards captured words',
       (WidgetTester tester) async {
     final repo = _InMemoryTaskRepository();
     final voice = _FakeVoiceCaptureService();
@@ -183,21 +286,142 @@ void main() {
     await tester.pumpWidget(VoiceDropApp(controller: controller));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Hold or tap to dump'));
+    final buttonCenter = tester.getCenter(find.text('Hold to speak'));
+    final gesture = await tester.startGesture(buttonCenter);
+    await tester.pump(const Duration(milliseconds: 40));
+
+    voice.emitWords('Cancel this reminder tomorrow');
     await tester.pump();
 
-    voice.emitWords('Email Alex tomorrow and buy espresso beans');
+    await gesture.moveBy(const Offset(0, -80));
     await tester.pump();
-    expect(
-      find.text('Email Alex tomorrow and buy espresso beans'),
-      findsOneWidget,
-    );
+    expect(find.text('Release to cancel'), findsAtLeastNWidgets(1));
 
-    await tester.tap(find.byIcon(CupertinoIcons.stop_fill));
+    await gesture.up();
     await tester.pumpAndSettle();
 
-    expect(find.text('Email Alex'), findsOneWidget);
-    expect(find.text('Buy espresso beans'), findsOneWidget);
+    expect(controller.phase, CapturePhase.idle);
+    expect(controller.tasks, isEmpty);
+    expect(voice.cancelCount, 1);
+  });
+
+  testWidgets('Pointer cancel stops capture safely without saving',
+      (WidgetTester tester) async {
+    final repo = _InMemoryTaskRepository();
+    final voice = _FakeVoiceCaptureService();
+    final controller = VoiceDropController(
+      repository: repo,
+      voiceService: voice,
+    );
+    await controller.init();
+
+    await tester.pumpWidget(VoiceDropApp(controller: controller));
+    await tester.pumpAndSettle();
+
+    final gesture =
+        await tester.startGesture(tester.getCenter(find.text('Hold to speak')));
+    await tester.pump(const Duration(milliseconds: 40));
+    expect(controller.phase, CapturePhase.listening);
+
+    voice.emitWords('Interrupted clip');
+    await gesture.cancel();
+    await tester.pumpAndSettle();
+
+    expect(controller.phase, CapturePhase.idle);
+    expect(controller.tasks, isEmpty);
+  });
+
+  testWidgets('Quick Type fallback remains usable and adds tasks',
+      (WidgetTester tester) async {
+    final repo = _InMemoryTaskRepository();
+    final voice = _FakeVoiceCaptureService();
+    final controller = VoiceDropController(
+      repository: repo,
+      voiceService: voice,
+    );
+    await controller.init();
+
+    await tester.pumpWidget(VoiceDropApp(controller: controller));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byIcon(CupertinoIcons.keyboard).first);
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byType(TextField),
+      'Book dentist tomorrow at 10am',
+    );
+    await tester.tap(find.text('Extract Action Items'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Book dentist'), findsOneWidget);
+  });
+
+  testWidgets('Respects reduced motion accessibility preference cleanly',
+      (WidgetTester tester) async {
+    final repo = _InMemoryTaskRepository();
+    final voice = _FakeVoiceCaptureService();
+    final controller = VoiceDropController(
+      repository: repo,
+      voiceService: voice,
+      finalizeGraceTimeout: const Duration(milliseconds: 30),
+    );
+    await controller.init();
+
+    await tester.pumpWidget(
+      MediaQuery(
+        data: const MediaQueryData(disableAnimations: true),
+        child: VoiceDropApp(controller: controller),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final gesture =
+        await tester.startGesture(tester.getCenter(find.text('Hold to speak')));
+    await tester.pump();
+    expect(controller.phase, CapturePhase.listening);
+    voice.emitWords('Send contract tonight');
+    await tester.pump();
+    await gesture.up();
+    await tester.pump(const Duration(milliseconds: 60));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Send contract'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Renders cleanly in both light and dark themes across states',
+      (WidgetTester tester) async {
+    addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+
+    for (final brightness in [Brightness.light, Brightness.dark]) {
+      tester.platformDispatcher.platformBrightnessTestValue = brightness;
+      final repo = _InMemoryTaskRepository();
+      final voice = _FakeVoiceCaptureService();
+      final controller = VoiceDropController(
+        repository: repo,
+        voiceService: voice,
+        finalizeGraceTimeout: const Duration(milliseconds: 30),
+      );
+      await controller.init();
+
+      await tester.pumpWidget(VoiceDropApp(controller: controller));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+
+      final gesture = await tester
+          .startGesture(tester.getCenter(find.text('Hold to speak')));
+      await tester.pump(const Duration(milliseconds: 40));
+      voice.emitWords('Review product notes');
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+
+      await gesture.up();
+      await tester.pump(const Duration(milliseconds: 60));
+      await tester.pumpAndSettle();
+      expect(find.text('Review product notes'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    }
   });
 
   testWidgets('Controller schedules notifications and syncs home widget',
